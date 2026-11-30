@@ -43,7 +43,7 @@ frappe.ui.form.on("Request for Quotation", {
                     suppliers_list.push(row.supplier);
                 }
             });
-            console.log(suppliers_list)
+        //  console.log(suppliers_list)
             frm.doc.items.forEach(row => {
                 if (row.item_code) {
                     frappe.call({

@@ -8,6 +8,7 @@
  "field_order": [
   "section_break_melg",
   "supplier",
+  "email_id",
   "vendor_type",
   "service_type",
   "invoice_no",
@@ -18,7 +19,9 @@
   "mawb_no",
   "hawb_no",
   "attachment",
-  "amended_from"
+  "amended_from",
+  "access_key",
+  "supplier_submitted"
  ],
  "fields": [
   {
@@ -106,13 +109,35 @@
    "fieldtype": "Select",
    "label": "Service Type",
    "options": "\nForwarding\nClearance\nTransportation\nForwarding + Clearance\nClearance + Transportation\nDoor to Door\nDoor to Port"
+  },
+  {
+   "fetch_from": "supplier.email_id",
+   "fieldname": "email_id",
+   "fieldtype": "Data",
+   "label": "Email id",
+   "read_only": 1
+  },
+  {
+   "fieldname": "access_key",
+   "fieldtype": "Data",
+   "label": "Access Key",
+   "no_copy": 1,
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "supplier_submitted",
+   "fieldtype": "Check",
+   "hidden": 1,
+   "label": "Supplier Submitted"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "is_submittable": 1,
  "links": [],
- "modified": "2026-11-02 15:38:58.660441",
+ "modified": "2026-11-30 13:24:16.597609",
  "modified_by": "Administrator",
  "module": "Import",
  "name": "Vendor Payment Form",

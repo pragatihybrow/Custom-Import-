@@ -30,7 +30,7 @@ frappe.ui.form.on("Material Request", {
     },
     onload_post_render: function (frm) {
         if (!frm._custom_called_once && frm.doc.docstatus === 1) {
-            console.log("onload_post_render called for Material Request");
+           // console.log("onload_post_render called for Material Request");
             frm._custom_called_once = true;
             frappe.call({
                 method: "import.config.py.material_request.get_purchase_order_details",

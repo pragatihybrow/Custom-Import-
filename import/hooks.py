@@ -310,6 +310,6 @@ scheduler_events = {
 }
 
 
-override_doctype_class = {
-    "File": "import.config.py.file.CustomFile",
-}
+# override_doctype_class = {
+#     "File": "import.config.py.file.CustomFile",
+# }

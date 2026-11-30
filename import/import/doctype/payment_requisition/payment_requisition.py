@@ -81,8 +81,12 @@ def get_supplier_email(supplier):
 
 @frappe.whitelist()
 def send_payment_requisition_vendor_mail(payment_requisition_name=None, send_to="Both"):
-	from urllib.parse import urlencode
+	"""Email the CHA / Forwarder their Vendor Payment Form link.
 
+	For each vendor a Vendor Payment Form draft is created (or the still-open draft for that supplier +
+	vendor type is reused) and the supplier gets the link carrying the form name and its access key, so
+	whatever they submit updates that same document.
+	"""
 	payment_requisition_name = payment_requisition_name or frappe.form_dict.get("payment_requisition_name")
 	send_to = send_to or frappe.form_dict.get("send_to") or "Both"
 
@@ -116,45 +120,44 @@ def send_payment_requisition_vendor_mail(payment_requisition_name=None, send_to=
 
 	for vendor_type, supplier_id in targets:
 		supplier = frappe.get_doc("Supplier", supplier_id)
-		email_id = get_supplier_email(supplier)
 
-		if not email_id:
+		if not get_supplier_email(supplier):
 			skipped.append("{0} ({1})".format(supplier.supplier_name or supplier_id, vendor_type))
 			continue
 
-		vendor_form_link = "{0}/vendor-payment-forms?{1}".format(
-			frappe.utils.get_url(),
-			urlencode({"supplier": supplier_id, "vendor_type": vendor_type}),
+		# reuse the open draft for this supplier + vendor type, otherwise create one
+		form_name = frappe.db.get_value(
+			"Vendor Payment Form",
+			{
+				"supplier": supplier_id,
+				"vendor_type": vendor_type,
+				"docstatus": 0,
+				"supplier_submitted": 0,
+			},
+			"name",
+			order_by="modified desc",
 		)
 
-		message_body = """
-			Dear <b>{supplier_name}</b>,<br><br>
+		if form_name:
+			form = frappe.get_doc("Vendor Payment Form", form_name)
+		else:
+			form = frappe.get_doc(
+				{
+					"doctype": "Vendor Payment Form",
+					"supplier": supplier_id,
+					"vendor_type": vendor_type,
+				}
+			)
+			# the email is sent explicitly below, so the draft-save email must stay quiet
+			form.flags.skip_form_email = True
+			form.insert(ignore_permissions=True)
 
-			Greetings!<br><br>
+		form.ensure_access_key()
+		recipient = form.send_form_email(raise_error=True)
 
-			Please fill out the Vendor Payment Form ({vendor_type}) using the link below so we can process your payment request. Your supplier details will already be filled in.<br><br>
-
-			<a href="{link}">
-				Fill Vendor Payment Form
-			</a><br><br>
-
-			Regards,<br>
-			Accounts Team
-		""".format(
-			supplier_name=frappe.utils.escape_html(supplier.supplier_name or ""),
-			vendor_type=vendor_type,
-			link=vendor_form_link,
+		sent.append(
+			"{0} ({1}) - {2} - {3}".format(supplier.supplier_name or supplier_id, vendor_type, recipient, form.name)
 		)
-
-		frappe.sendmail(
-			recipients=[email_id],
-			subject="Vendor Payment Form - Please Fill",
-			message=message_body,
-			reference_doctype=doc.doctype,
-			reference_name=doc.name,
-		)
-
-		sent.append("{0} ({1}) - {2}".format(supplier.supplier_name or supplier_id, vendor_type, email_id))
 
 	if not sent:
 		frappe.throw(
@@ -168,75 +171,6 @@ def send_payment_requisition_vendor_mail(payment_requisition_name=None, send_to=
 		message += "<br><br>" + _("Skipped (no email found): {0}").format(", ".join(skipped))
 
 	frappe.response["message"] = message
-
-
-@frappe.whitelist(allow_guest=True)
-def get_vendor_payment_form_data(supplier=None, vendor_type=None):
-	supplier = supplier or frappe.form_dict.get("supplier")
-	vendor_type = vendor_type or frappe.form_dict.get("vendor_type")
-
-	if not supplier:
-		frappe.throw(_("Supplier is required"))
-
-	filters = {"supplier": supplier}
-	if vendor_type in ("CHA", "Forwarder"):
-		filters["vendor_type"] = vendor_type
-
-	existing = frappe.get_all(
-		"Vendor Payment Form",
-		filters=filters,
-		fields=[
-			"name", "vendor_type", "service_type", "invoice_no", "invoice_value",
-			"boe_no", "mawb_no", "hawb_no", "remark",
-		],
-		order_by="modified desc",
-		limit_page_length=1,
-	)
-
-	if not existing:
-		frappe.response["message"] = None
-		return
-
-	data = existing[0]
-
-	attachments = frappe.get_all(
-		"Vendor CT",
-		filters={"parent": data["name"], "parenttype": "Vendor Payment Form"},
-		fields=["attachment"],
-	)
-	data["attachments"] = [a["attachment"] for a in attachments if a.get("attachment")]
-
-	frappe.response["message"] = data
-
-# @frappe.whitelist(allow_guest=True)
-# def get_vendor_payment_form_data(supplier=None):
-# 	supplier = supplier or frappe.form_dict.get("supplier")
-
-# 	if not supplier:
-# 		frappe.throw(_("Supplier is required"))
-
-# 	existing = frappe.get_all(
-# 		"Vendor Payment Form",
-# 		filters={"supplier": supplier},
-# 		fields=["name", "invoice_no", "invoice_value", "boe_no", "awb", "remark"],
-# 		order_by="modified desc",
-# 		limit_page_length=1,
-# 	)
-
-# 	if not existing:
-# 		frappe.response["message"] = None
-# 		return
-
-# 	data = existing[0]
-
-# 	attachments = frappe.get_all(
-# 		"Vendor CT",
-# 		filters={"parent": data["name"], "parenttype": "Vendor Payment Form"},
-# 		fields=["attachment"],
-# 	)
-# 	data["attachments"] = [a["attachment"] for a in attachments if a.get("attachment")]
-
-# 	frappe.response["message"] = data
 
 
 
