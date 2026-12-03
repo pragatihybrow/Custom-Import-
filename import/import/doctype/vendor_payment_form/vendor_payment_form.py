@@ -12,7 +12,9 @@ from frappe.utils import cstr, get_url
 DOCTYPE = "Vendor Payment Form"
 PAGE_ROUTE = "/vendor-payment-forms"
 
-# (fieldname, label) shown in the email
+# CC'd on the email sent by the "Send Form" button
+SEND_FORM_CC = ["nilesh.parmar@microcrispr.com"]
+
 DETAIL_FIELDS = [
 	("supplier", "Supplier"),
 	("vendor_type", "Vendor Type"),
@@ -24,7 +26,6 @@ DETAIL_FIELDS = [
 	("hawb_no", "HAWB No"),
 ]
 
-# fields the supplier may change from the web page
 SUPPLIER_EDITABLE_FIELDS = ["service_type", "invoice_no", "invoice_value", "boe_no", "mawb_no", "hawb_no"]
 
 EMAIL_TEMPLATE = """
@@ -79,7 +80,6 @@ class VendorPaymentForm(Document):
 			self.db_set("access_key", self.access_key, update_modified=False)
 
 	def get_supplier_email(self):
-		"""email_id -> Supplier email -> primary Contact -> primary Address (same order as Payment Requisition)."""
 		if self.email_id:
 			return self.email_id
 		if not self.supplier:
@@ -109,7 +109,6 @@ class VendorPaymentForm(Document):
 		return get_url(f"{PAGE_ROUTE}?name={quote(self.name)}&key={self.access_key}")
 
 	def send_form_email(self, raise_error=False):
-		"""Email the supplier the form link + details filled so far. Returns the recipient."""
 		recipient = self.get_supplier_email()
 		if not recipient:
 			msg = _("Supplier email id not found. The Vendor Payment Form email was not sent.")
@@ -131,8 +130,13 @@ class VendorPaymentForm(Document):
 					"link": self.get_form_link(),
 				},
 			)
+
+			# don't CC the supplier on their own mail
+			cc = [c for c in (self.flags.get("email_cc") or []) if c and c.lower() != recipient.lower()]
+
 			frappe.sendmail(
 				recipients=[recipient],
+				cc=cc,
 				subject=f"Vendor Payment Form {self.name}",
 				message=message,
 				reference_doctype=self.doctype,
@@ -168,6 +172,7 @@ def send_vendor_payment_form(name):
 	if doc.supplier_submitted:
 		doc.db_set("supplier_submitted", 0, update_modified=False)
 
+	doc.flags.email_cc = list(SEND_FORM_CC)
 	recipient = doc.send_form_email(raise_error=True)
 	doc.add_comment("Info", _("Form link sent to {0}").format(recipient))
 	return {"sent_to": recipient}
@@ -201,14 +206,12 @@ def get_vendor_payment_form_data(name=None, key=None):
 		"hawb_no": doc.hawb_no,
 		"remark": doc.remark,
 		"attachments": [row.attachment for row in doc.attachment if row.attachment],
-		# True once the supplier has submitted (and nobody re-opened it) or the doc is no longer a draft
 		"closed": bool(doc.docstatus != 0 or doc.supplier_submitted),
 	}
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def save_vendor_payment_form(payload=None):
-	"""payload with name + key updates that Vendor Payment Form; without name it creates a new one."""
 	payload = frappe.parse_json(payload) if isinstance(payload, str) else (payload or {})
 
 	name = payload.get("name")
@@ -216,7 +219,6 @@ def save_vendor_payment_form(payload=None):
 		doc = _get_doc_for_link(name, payload.get("key"))
 		if doc.docstatus != 0:
 			frappe.throw(_("This form has already been processed and can no longer be edited."))
-		# supplier never changes; vendor type only if the document does not have one yet
 		if not doc.vendor_type and payload.get("vendor_type"):
 			doc.vendor_type = payload.get("vendor_type")
 	else:
@@ -236,7 +238,6 @@ def save_vendor_payment_form(payload=None):
 
 	doc.supplier_submitted = 1
 
-	# guest user: bypass permission checks and keep the draft-save email quiet
 	doc.flags.ignore_permissions = True
 	doc.flags.from_supplier_portal = True
 
@@ -245,14 +246,11 @@ def save_vendor_payment_form(payload=None):
 	else:
 		doc.insert()
 
-	# key is returned so a form created from the page can receive attachments in the same visit
 	return {"name": doc.name, "key": doc.access_key}
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
 def upload_vendor_payment_attachment(name=None, key=None):
-	"""Guest upload of one file to a Vendor Payment Form. Access is checked with the form's key, so the
-	site-wide "Allow Guests to Upload Files" setting is not needed. Adds a row to the Attachment table."""
 	doc = _get_doc_for_link(name, key)
 	if doc.docstatus != 0:
 		frappe.throw(_("This form has already been processed and can no longer be edited."))
